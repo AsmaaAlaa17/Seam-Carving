@@ -93,12 +93,16 @@ namespace SeamCarving
             }
 
             int targetW = (int)numTargetWidth.Value;
+            int targetH = (int)numTargetHeight.Value;
 
             try
             {
                 Stopwatch sw = Stopwatch.StartNew();
                 int currentW = ImageOperations.GetWidth(currentImage);
+                int currentH = ImageOperations.GetHeight(currentImage);
+
                 int seamsToRemoveW = Math.Max(0, currentW - targetW);
+                int seamsToRemoveH = Math.Max(0, currentH - targetH);
 
                 for (int i = 0; i < seamsToRemoveW; i++)
                 {
@@ -106,10 +110,17 @@ namespace SeamCarving
                     int[] seam = SeamCarvingAlgorithms.FindVerticalSeam_DAG(energy);
                     currentImage = SeamCarvingAlgorithms.RemoveVerticalSeam(currentImage, seam);
                 }
+
+                for (int i = 0; i < seamsToRemoveH; i++)
+                {
+                    double[,] energy = SeamCarvingAlgorithms.CalculateEnergy(currentImage);
+                    int[] seam = SeamCarvingAlgorithms.FindHorizontalSeam_DP(energy);
+                    currentImage = SeamCarvingAlgorithms.RemoveHorizontalSeam(currentImage, seam);
+                }
                 sw.Stop();
 
                 ImageOperations.DisplayImage(currentImage, picProcessed);
-                lblStatus.Text = string.Format("Resized (DAG) to width {0} in {1:F2} ms", targetW, sw.Elapsed.TotalMilliseconds);
+                lblStatus.Text = string.Format("Resized (DAG) to {0}x{1} in {2:F2} ms", targetW, targetH, sw.Elapsed.TotalMilliseconds);
             }
             catch (NotImplementedException ex)
             {
@@ -176,24 +187,62 @@ namespace SeamCarving
 
         private void btnZGraph_Click(object sender, EventArgs e)
         {
-            // Sample demonstration of ZedGraph usage
-            // Students can modify this to benchmark their own algorithms across varying seam counts or image dimensions
-            int N = 20;
-            double[] x_seams = new double[N];
-            double[] y_dp = new double[N];
-            double[] y_dag = new double[N];
-
-            for (int i = 0; i < N; i++)
+            if (originalImage == null)
             {
-                x_seams[i] = i + 1;
-                y_dp[i] = (i + 1) * 2.5;         // Sample baseline
-                y_dag[i] = (i + 1) * 3.2;        // Sample baseline
+                MessageBox.Show("Please load an image first.", "Notice", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (ImageOperations.GetWidth(originalImage) <= 30)
+            {
+                MessageBox.Show("The image must be wider than 30 pixels.", "Notice", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
             }
 
-            ZGraphForm zf = new ZGraphForm("Seam Carving Execution Time: DP vs DAG", "Seam Number (Iterations)", "Execution Time (ms)");
-            zf.add_curve("Dynamic Programming O(W*H)", x_seams, y_dp, Color.Blue);
-            zf.add_curve("DAG Shortest Path O(V+E)", x_seams, y_dag, Color.Red);
-            zf.Show();
+            try
+            {
+                double[] seamCounts = { 5, 10, 15, 20, 25, 30 };
+                double[] dpTimes = new double[seamCounts.Length];
+                double[] dagTimes = new double[seamCounts.Length];
+
+                // The first call is slower because C# compiles the methods, so run each one once before measuring
+                TimeVerticalSeams(1, false);
+                TimeVerticalSeams(1, true);
+
+                for (int i = 0; i < seamCounts.Length; i++)
+                {
+                    dpTimes[i] = TimeVerticalSeams((int)seamCounts[i], false);
+                    dagTimes[i] = TimeVerticalSeams((int)seamCounts[i], true);
+                }
+
+                ZGraphForm zf = new ZGraphForm("Seam Carving Execution Time: DP vs DAG", "Removed Seams (K)", "Execution Time (ms)");
+                zf.add_curve("Dynamic Programming O(W*H)", seamCounts, dpTimes, Color.Blue);
+                zf.add_curve("DAG Shortest Path O(V+E)", seamCounts, dagTimes, Color.Red);
+                zf.Show();
+            }
+            catch (NotImplementedException ex)
+            {
+                MessageBox.Show(ex.Message, "Not Implemented Yet", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        // Removes k vertical seams from the original image and returns the time in ms.
+        // The Remove function returns a new image, so originalImage does not change.
+        private double TimeVerticalSeams(int k, bool useDag)
+        {
+            RGBPixel[,] image = originalImage;
+            Stopwatch sw = Stopwatch.StartNew();
+
+            for (int i = 0; i < k; i++)
+            {
+                double[,] energy = SeamCarvingAlgorithms.CalculateEnergy(image);
+                int[] seam = useDag
+                    ? SeamCarvingAlgorithms.FindVerticalSeam_DAG(energy)
+                    : SeamCarvingAlgorithms.FindVerticalSeam_DP(energy);
+                image = SeamCarvingAlgorithms.RemoveVerticalSeam(image, seam);
+            }
+
+            sw.Stop();
+            return sw.Elapsed.TotalMilliseconds;
         }
     }
 }
